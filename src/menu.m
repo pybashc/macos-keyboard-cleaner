@@ -55,6 +55,13 @@ static NSTextField *label(NSView *view, NSString *text, CGFloat y, CGFloat size)
     BOOL active;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    // A second copy could swallow the first copy's Escape shortcut.
+    NSString *identifier=NSBundle.mainBundle.bundleIdentifier;
+    if (!_preview && identifier &&
+        [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier].count>1) {
+        [NSApp terminate:nil];
+        return;
+    }
     duration=60;
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     item.button.target=self;
