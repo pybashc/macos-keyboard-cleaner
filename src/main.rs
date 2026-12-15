@@ -1,6 +1,8 @@
 //! All UI and Quartz callbacks run on the main run loop. No worker can
 //! continue swallowing keys after the UI thread stops servicing the tap.
+mod watchdog;
 use std::{cell::RefCell, ffi::c_void, ptr::null_mut};
+use watchdog::Watchdog;
 
 type Handle = *mut c_void;
 type Callback = extern "C" fn(Handle, u32, Handle, Handle) -> Handle;
@@ -99,6 +101,7 @@ struct Session {
     tap: Handle,
     source: Handle,
     timer: Timer,
+    watchdog: Watchdog,
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -124,15 +127,32 @@ extern "C" fn filter(_: Handle, kind: u32, event: Handle, _: Handle) -> Handle {
         let Some(s) = guard.as_mut() else {
             return event;
         };
-        let block = s.timer.block(
+        filter_event(
+            &mut s.timer,
             kind,
+            event,
             unsafe { monotonic_ms() },
-            || event.is_null() || unsafe { IsSecureEventInputEnabled() != 0 },
-            || unsafe { CGEventGetIntegerValueField(event, 9) == ESCAPE },
-            || unsafe { media_key(event) },
-        );
-        if block { null_mut() } else { event }
+            || unsafe { IsSecureEventInputEnabled() != 0 },
+        )
     })
+}
+
+// The event is borrowed only for this call. No event data outlives it.
+fn filter_event(
+    timer: &mut Timer,
+    kind: u32,
+    event: Handle,
+    now: u64,
+    secure: impl FnOnce() -> bool,
+) -> Handle {
+    let block = timer.block(
+        kind,
+        now,
+        || event.is_null() || secure(),
+        || unsafe { CGEventGetIntegerValueField(event, 9) == ESCAPE },
+        || unsafe { media_key(event) },
+    );
+    if block { null_mut() } else { event }
 }
 
 #[unsafe(no_mangle)]
@@ -159,13 +179,21 @@ extern "C" fn begin_cleaning(seconds: u32) -> i32 {
         let Some(timer) = Timer::start(monotonic_ms(), seconds) else {
             return -1;
         };
+        let Ok(watchdog) = Watchdog::start() else {
+            return -1;
+        };
         // Session tap, head insertion, active filter. Never seize HID devices.
         let tap = CGEventTapCreate(1, 0, 0, MASK, filter, null_mut());
         if tap.is_null() {
             return -1;
         }
         let source = CFMachPortCreateRunLoopSource(null_mut(), tap, 0);
-        let session = Session { tap, source, timer };
+        let session = Session {
+            tap,
+            source,
+            timer,
+            watchdog,
+        };
         if source.is_null() {
             return -1;
         }
@@ -185,7 +213,8 @@ extern "C" fn seconds_left() -> u32 {
         let guard = slot.borrow();
         let Some(s) = guard.as_ref() else { return 0 };
         unsafe {
-            if !CGEventTapIsEnabled(s.tap)
+            if !s.watchdog.pulse()
+                || !CGEventTapIsEnabled(s.tap)
                 || IsSecureEventInputEnabled() != 0
                 || !AXIsProcessTrusted()
             {
@@ -272,5 +301,26 @@ mod tests {
             assert!(t.block(KEY_UP, n, || false, || true, || panic!()));
         }
         assert!(!t.block(KEY_DOWN, 4, || false, || false, || false));
+    }
+
+    #[test]
+    fn native_quartz_events_are_filtered_without_posting() {
+        unsafe extern "C" {
+            fn CGEventCreateKeyboardEvent(source: Handle, key: u16, down: bool) -> Handle;
+            fn CGEventGetType(event: Handle) -> u32;
+        }
+        let mut timer = Timer::start(0, 30).unwrap();
+        // Exercise Quartz key-code extraction, including real Escape key releases.
+        for (i, key) in [0, 53, 53, 53, 0].into_iter().enumerate() {
+            for down in [true, false] {
+                let event = unsafe { CGEventCreateKeyboardEvent(null_mut(), key, down) };
+                assert!(!event.is_null());
+                let kind = unsafe { CGEventGetType(event) };
+                assert_eq!(kind, if down { KEY_DOWN } else { KEY_UP });
+                let output = filter_event(&mut timer, kind, event, i as u64 * 100, || false);
+                assert_eq!(output, if i == 4 { event } else { null_mut() });
+                unsafe { CFRelease(event) };
+            }
+        }
     }
 }
