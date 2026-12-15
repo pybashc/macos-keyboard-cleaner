@@ -26,9 +26,10 @@ A tiny macOS menu bar app for wiping down your keyboard, mouse and trackpad. Cli
 ## Getting started
 
 1. Download the universal ZIP and its matching SHA-256 file. In the download folder, run `shasum -a 256 -c KeyRinse-0.3.1-universal.zip.sha256` (adjust the version if needed). This checks file integrity. It cannot verify the publisher.
-2. Unzip and move KeyRinse.app to a stable location such as Applications. No installer or privileged helper is needed. Starting with v0.3.1, release builds use a persistent self-signed certificate without Apple notarization. Gatekeeper may block launch. Review [Apple’s guidance](https://support.apple.com/en-us/102445) or build locally from reviewed source.
-3. Open KeyRinse and click its keyboard icon. Pick a duration and click **Start cleaning**. Choose **Request Access** only if you trust KeyRinse. In **System Settings → Privacy & Security**, find the permission below. Select KeyRinse in the request list or add the app with **+** where available. Reopen if requested, then click again. An update or move may require reauthorization.
-4. Start with a blank TextEdit document. Confirm the countdown appears and typing and clicking have no effect before wiping. Stop when the countdown disappears, even if you expected more time.
+2. Unzip the download, move **KeyRinse.app** to **Applications**, then double-click it. KeyRinse is self-signed and hasn’t been notarized by Apple.
+3. **If macOS can’t verify KeyRinse** and you trust the download, dismiss the alert. Go to **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to KeyRinse. Authenticate if asked, then click **Open**. If the button is missing, try opening the app again first. Stop if macOS says the app is damaged or will harm your Mac. [Apple’s guidance](https://support.apple.com/en-us/102445)
+4. Click the keyboard icon in the menu bar. Pick a duration and click **Start cleaning**. Choose **Request Access** only if you trust KeyRinse. In **System Settings → Privacy & Security**, find the permission below. Select KeyRinse in the request list or add the app with **+** where available. Reopen if requested, then click again. An update or move may require reauthorization.
+5. Start with a blank TextEdit document. Confirm the countdown appears and typing and clicking have no effect before wiping. Stop when the countdown disappears, even if you expected more time.
 
 | macOS version | Permission name |
 | --- | --- |

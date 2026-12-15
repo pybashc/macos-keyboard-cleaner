@@ -107,7 +107,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd release
+          cat > ../intro.md <<'NOTES'
+          macOS 13+ · Apple Silicon and Intel. Self-signed, without Apple notarization.
+
+          **First launch** — Move KeyRinse.app to Applications and double-click it. If macOS can’t verify it and you trust the download, dismiss the alert and go to **System Settings → Privacy & Security → Security**. Click **Open Anyway** next to KeyRinse, authenticate if asked, then click **Open**. Stop if macOS says the app is damaged or will harm your Mac. [Apple’s guidance](https://support.apple.com/en-us/102445)
+
+          Updates are optional in the gear menu. If access is stale, choose Reset & Request Again and approve the new version in System Settings. See the README for help. Pick 1, 3 or 5 minutes and select Start cleaning to block keyboard and mouse input. Tap Esc three times quickly to unlock early. Hardware controls may still work.
+          NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "KeyRinse $GITHUB_REF_NAME" --generate-notes \
-            --notes "macOS 13+ · Apple Silicon and Intel. Self-signed, without Apple notarization. Updates are optional in the gear menu. If access is stale, choose Reset & Request Again and approve the new version in System Settings. See the README for help. Pick 1, 3 or 5 minutes and select Start cleaning to block keyboard and mouse input. Tap Esc three times quickly to unlock early. Hardware controls may still work." \
+            --notes-file ../intro.md \
             *.zip *.sha256 appcast.xml
