@@ -28,6 +28,14 @@ A tiny macOS menu bar app for wiping down your keyboard, mouse and trackpad. Cli
 | Finish early | Tap Esc three times within 1.5 seconds |
 | Quit | Open the chooser while idle and select **Quit KeyRinse** |
 
+## If KeyRinse keeps asking after an update
+
+An enabled switch can still belong to an earlier build. macOS identifies [ad-hoc signed builds by their code](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). Replacing the app can invalidate the old approval even at the same path.
+
+1. Quit KeyRinse. In **Privacy & Security**, open the permission listed above. Remove the old KeyRinse entry with **−** if available.
+2. If the stale entry remains, reset only this app’s approval in Terminal with `tccutil reset Accessibility com.github.pybashc.KeyRinse`. This removes the old decision without granting access.
+3. Open the installed copy, choose **Start cleaning → Request Access** and approve that copy. Reopen if prompted. Test with **1 min** and tap Esc three times quickly to unlock.
+
 ## What can still happen
 
 KeyRinse filters ordinary key presses, releases, modifier changes and media keys delivered as auxiliary control events across the current desktop session. It covers built-in and external keyboards together. Mouse and trackpad movement events, clicks, drags, extra buttons and scrolling are filtered too. System gestures, visible cursor movement, power, Touch ID, hardware toggles, system shortcuts and apps reading devices directly can bypass this filter. Avoid sensitive windows, release held keys and mouse buttons before starting and keep clear of the power button.
