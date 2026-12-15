@@ -21,7 +21,7 @@ jobs:
           for n in 1 2; do
             app="target/probes/$n/KeyRinse Permission Test.app"
             codesign -d -r- "$app" 2>&1 | grep '^designated' > "$n.dr"
-            codesign -dv "$app" 2>&1 | grep '^CDHash=' > "$n.hash"
+            codesign -dvvvv "$app" 2>&1 | grep '^CDHash=' > "$n.hash"
             ditto -c -k --keepParent --norsrc "$app" "probe-$n.zip"
           done
           cmp 1.dr 2.dr
