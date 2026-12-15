@@ -13,7 +13,7 @@ chain="$work/signing.keychain-db"
 cleanup() {
     sudo security remove-trusted-cert -d "$work/cert.der" >/dev/null 2>&1 || true
     security delete-keychain "$chain" >/dev/null 2>&1 || true
-    rm -f "$work/identity.p12" "$work/import.p12" "$work/cert.der" "$work/cert.pem"
+    rm -f "$work/identity.p12" "$work/import.p12" "$work/repack.pem" "$work/cert.der" "$work/cert.pem"
 }
 trap cleanup EXIT
 printf '%s' "$payload" | base64 -D > "$work/identity.p12"
@@ -24,11 +24,12 @@ security unlock-keychain -p "$password" "$chain"
 # macOS Security.framework can reject a PKCS#12 with an empty password.
 # Rewrap in the runner's random password with the same certificate and key.
 crypto="$(brew --prefix openssl@3)/bin/openssl"
-"$crypto" pkcs12 -legacy -in "$work/identity.p12" -passin pass: -noenc |
-    TEMP_PASSWORD="$password" "$crypto" pkcs12 -export -keypbe PBE-SHA1-3DES \
+TEMP_PASSWORD="$password" "$crypto" pkcs12 -legacy -in "$work/identity.p12" -passin pass: \
+    -passout env:TEMP_PASSWORD -out "$work/repack.pem"
+TEMP_PASSWORD="$password" "$crypto" pkcs12 -export -in "$work/repack.pem" -passin env:TEMP_PASSWORD -keypbe PBE-SHA1-3DES \
         -certpbe PBE-SHA1-3DES -macalg sha1 -passout env:TEMP_PASSWORD -out "$work/import.p12"
 security import "$work/import.p12" -k "$chain" -P "$password" -T /usr/bin/codesign
-rm -f "$work/import.p12"
+rm -f "$work/import.p12" "$work/repack.pem"
 rm -f "$work/identity.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$chain" >/dev/null
 unset password
