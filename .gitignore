@@ -1,0 +1,10 @@
+/target/
+/dist/
+.DS_Store
+.env*
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.xcuserstate
