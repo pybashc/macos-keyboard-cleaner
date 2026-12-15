@@ -11,7 +11,6 @@ unset KEYRINSE_SIGNING_P12
 work=$(mktemp -d "$RUNNER_TEMP/keyrinse.XXXXXX")
 chain="$work/signing.keychain-db"
 cleanup() {
-    sudo security remove-trusted-cert -d "$work/cert.der" >/dev/null 2>&1 || true
     security delete-keychain "$chain" >/dev/null 2>&1 || true
     rm -f "$work/identity.p12" "$work/import.p12" "$work/repack.pem" "$work/cert.der" "$work/cert.pem"
 }
@@ -36,8 +35,7 @@ unset password
 security find-certificate -c 'KeyRinse Release Signing' -p "$chain" > "$work/cert.pem"
 openssl x509 -in "$work/cert.pem" -outform der -out "$work/cert.der"
 echo "$(cat scripts/release-certificate.sha256)  $work/cert.der" | shasum -a 256 -c -
-# codesign needs local code-signing trust on the temporary signer only.
-sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.der"
+# Select a pinned identity directly. No trust-store changes are needed.
 identity=$(shasum -a 1 "$work/cert.der" | awk '{print $1}')
 sign_bundle() {
     local app=$1 id=$2
