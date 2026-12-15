@@ -8,6 +8,14 @@ stage=$(mktemp -d dist/stage.XXXXXX)
 bundle="$stage/KeyRinse.app"
 mkdir -p "$bundle/Contents/MacOS"
 binary="$bundle/Contents/MacOS/KeyRinse"
+icons="$stage/KeyRinse.iconset"
+mkdir -p "$icons" "$bundle/Contents/Resources"
+xcrun clang -fobjc-arc -framework Cocoa scripts/icon.m -o "$stage/render-icon"
+for size in 16 32 128 256 512; do
+    "$stage/render-icon" "$size" "$icons/icon_${size}x${size}.png"
+    "$stage/render-icon" "$((2*size))" "$icons/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns "$icons" -o "$bundle/Contents/Resources/KeyRinse.icns"
 if [[ ${1:-} == --universal ]]; then
     for arch in aarch64 x86_64; do
         cargo build --locked --release --target "$arch-apple-darwin"
@@ -27,6 +35,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleIconFile</key><string>KeyRinse.icns</string>
 <key>CFBundleName</key><string>KeyRinse</string>
 <key>CFBundleExecutable</key><string>KeyRinse</string>
 <key>CFBundleIdentifier</key><string>com.github.pybashc.KeyRinse</string>

@@ -64,5 +64,5 @@ jobs:
           sha256sum --check *.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "KeyRinse $GITHUB_REF_NAME" --generate-notes \
-            --notes "macOS 13+ · Apple Silicon and Intel. Ad-hoc signed, without Apple notarization. See the README for installation, permissions and limitations. Test in a blank document before cleaning. Hardware controls may still work." \
+            --notes "macOS 13+ · Apple Silicon and Intel. Ad-hoc signed, without Apple notarization. See the README for installation, permissions and limitations. Pick 1, 3 or 5 minutes and select Start cleaning to block keyboard and mouse input. Tap Esc three times quickly to unlock early. Hardware controls may still work." \
             *.zip *.sha256

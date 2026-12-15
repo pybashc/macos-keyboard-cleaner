@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn monotonic_ms() -> u64;
     fn IsSecureEventInputEnabled() -> u8;
     fn AXIsProcessTrusted() -> bool;
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
     fn CGEventTapCreate(
         place: u32,
@@ -37,7 +38,10 @@ const KEY_DOWN: u32 = 10;
 const KEY_UP: u32 = 11;
 const FLAGS: u32 = 12;
 const SYSTEM: u32 = 14;
-const MASK: u64 = (1 << KEY_DOWN) | (1 << KEY_UP) | (1 << FLAGS) | (1 << SYSTEM);
+// Quartz left/right buttons, motion and drags, wheel, other buttons and drags.
+// No cursor disassociation or hardware state to undo if the process exits.
+const POINTER_MASK: u64 = 0b1111111 << 1 | 1 << 22 | 0b111 << 25;
+const MASK: u64 = POINTER_MASK | (1 << KEY_DOWN) | (1 << KEY_UP) | (1 << FLAGS) | (1 << SYSTEM);
 const ESCAPE: i64 = 53;
 
 #[derive(Default)]
@@ -48,7 +52,7 @@ struct Timer {
 }
 impl Timer {
     fn start(now: u64, seconds: u32) -> Option<Self> {
-        if !matches!(seconds, 30 | 60 | 120) {
+        if !matches!(seconds, 60 | 180 | 300) {
             return None;
         }
         Some(Self {
@@ -82,7 +86,7 @@ impl Timer {
             }
             KEY_DOWN | FLAGS => true,
             SYSTEM => media(),
-            _ => false,
+            _ => kind < 64 && POINTER_MASK & (1 << kind) != 0,
         }
     }
     fn escape(&mut self, now: u64) {
@@ -173,7 +177,9 @@ extern "C" fn begin_cleaning(seconds: u32) -> i32 {
         if IsSecureEventInputEnabled() != 0 {
             return -3;
         }
-        if (0..128).any(|key| key != 57 && CGEventSourceKeyState(1, key)) {
+        if (0..128).any(|key| key != 57 && CGEventSourceKeyState(1, key))
+            || (0..32).any(|button| CGEventSourceButtonState(1, button))
+        {
             return -4;
         }
         let Some(timer) = Timer::start(monotonic_ms(), seconds) else {
@@ -238,11 +244,11 @@ mod tests {
     use super::*;
     #[test]
     fn bounded() {
-        for n in [0, 1, 121, u32::MAX] {
+        for n in [0, 1, 30, 120, 240, 301, u32::MAX] {
             assert!(Timer::start(1, n).is_none());
         }
-        assert!(Timer::start(u64::MAX, 30).is_none());
-        for n in [30, 60, 120] {
+        assert!(Timer::start(u64::MAX, 60).is_none());
+        for n in [60, 180, 300] {
             let timer = Timer::start(500, n).unwrap();
             assert_eq!(timer.remaining(500), n);
             assert_eq!(timer.remaining(timer.end - 1), 1);
@@ -263,7 +269,7 @@ mod tests {
     #[test]
     fn idle_passes_through() {
         let event = std::ptr::dangling_mut();
-        for kind in [KEY_DOWN, KEY_UP, FLAGS, SYSTEM, u32::MAX] {
+        for kind in [KEY_DOWN, KEY_UP, FLAGS, SYSTEM, 1, 5, 22, 27, u32::MAX] {
             assert_eq!(filter(null_mut(), kind, event, null_mut()), event);
         }
         stop_cleaning();
@@ -271,25 +277,84 @@ mod tests {
     }
 
     #[test]
-    fn only_keyboard_and_media_are_suppressed() {
-        let mut t = Timer::start(0, 30).unwrap();
-        for kind in [KEY_DOWN, KEY_UP, FLAGS, SYSTEM, 1, 2, 5, 22] {
-            assert_eq!(
-                t.block(kind, 1, || false, || false, || true),
-                matches!(kind, KEY_DOWN | KEY_UP | FLAGS | SYSTEM)
-            );
+    fn tap_mask_matches_filtered_events() {
+        let mut t = Timer::start(0, 60).unwrap();
+        for kind in 0..64 {
+            let expected = matches!(kind,1..=7|10..=12|14|22|25..=27);
+            assert_eq!(MASK & (1 << kind) != 0, expected);
+            assert_eq!(t.block(kind, 1, || false, || false, || true), expected);
         }
         assert!(!t.block(SYSTEM, 1, || false, || panic!(), || false));
+    }
+    #[test]
+    fn pointer_returns_on_timeout_interrupt_or_escape() {
+        for kind in [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27] {
+            let mut t = Timer::start(0, 300).unwrap();
+            let pointer =
+                |t: &mut Timer, now| t.block(kind, now, || false, || panic!(), || panic!());
+            assert!(pointer(&mut t, 299999));
+            assert!(!pointer(&mut t, 300000));
+            let mut t = Timer::start(0, 180).unwrap();
+            for now in 1..=3 {
+                t.escape(now);
+            }
+            assert!(!pointer(&mut t, 4));
+            let mut t = Timer::start(0, 60).unwrap();
+            assert!(!t.block(u32::MAX, 1, || false, || false, || false));
+            assert!(!pointer(&mut t, 2));
+        }
+    }
+    #[test]
+    fn native_mouse_events_are_filtered_without_posting() {
+        #[repr(C)]
+        struct Point {
+            x: f64,
+            y: f64,
+        }
+        unsafe extern "C" {
+            fn CGEventCreateMouseEvent(
+                source: Handle,
+                kind: u32,
+                point: Point,
+                button: u32,
+            ) -> Handle;
+            fn CGEventGetType(event: Handle) -> u32;
+        }
+        for (kind, button) in [
+            (1, 0),
+            (2, 0),
+            (3, 1),
+            (4, 1),
+            (5, 0),
+            (6, 0),
+            (7, 1),
+            (25, 2),
+            (26, 2),
+            (27, 2),
+        ] {
+            let mut timer = Timer::start(0, 60).unwrap();
+            let event = unsafe {
+                CGEventCreateMouseEvent(null_mut(), kind, Point { x: 0., y: 0. }, button)
+            };
+            assert!(!event.is_null());
+            assert_eq!(unsafe { CGEventGetType(event) }, kind);
+            assert!(filter_event(&mut timer, kind, event, 1, || false).is_null());
+            assert_eq!(
+                filter_event(&mut timer, kind, event, 60000, || false),
+                event
+            );
+            unsafe { CFRelease(event) };
+        }
     }
     #[test]
     fn interruptions_fail_open_permanently() {
         for (kind, now, secure) in [
             (u32::MAX, 1, false),
             (u32::MAX - 1, 1, false),
-            (KEY_UP, 30000, false),
+            (KEY_UP, 60000, false),
             (KEY_UP, 1, true),
         ] {
-            let mut t = Timer::start(0, 30).unwrap();
+            let mut t = Timer::start(0, 60).unwrap();
             assert!(!t.block(kind, now, || secure, || panic!(), || panic!()));
             assert!(!t.block(KEY_DOWN, now + 1, || panic!(), || panic!(), || panic!()));
         }
@@ -309,7 +374,7 @@ mod tests {
             fn CGEventCreateKeyboardEvent(source: Handle, key: u16, down: bool) -> Handle;
             fn CGEventGetType(event: Handle) -> u32;
         }
-        let mut timer = Timer::start(0, 30).unwrap();
+        let mut timer = Timer::start(0, 60).unwrap();
         // Exercise Quartz key-code extraction, including real Escape key releases.
         for (i, key) in [0, 53, 53, 53, 0].into_iter().enumerate() {
             for down in [true, false] {

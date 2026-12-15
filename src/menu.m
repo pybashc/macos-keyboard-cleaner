@@ -53,6 +53,9 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
 @end
 @implementation Menu {
     NSStatusItem *item;
+    NSPopover *chooser;
+    NSSegmentedControl *choices;
+    NSButton *startButton;
     NSPanel *panel;
     NSTimer *timer;
     Dial *dial;
@@ -85,25 +88,46 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(finish:)
         name:NSApplicationDidChangeScreenParametersNotification object:nil];
     if (_preview) {
-        [self start];
+        [self performSelector:@selector(clicked:) withObject:nil afterDelay:0.3];
         if ([NSProcessInfo.processInfo.arguments containsObject:@"--smoke-test"]) {
-            [self performSelector:@selector(smokeTest) withObject:nil afterDelay:0.4];
+            [self performSelector:@selector(smokeTest) withObject:nil afterDelay:0.8];
         }
     }
 }
 - (void)smokeTest {
     if (![permissionName((NSOperatingSystemVersion){26, 0, 0}) isEqual:@"Accessibility"] ||
         ![permissionName((NSOperatingSystemVersion){27, 2, 1}) isEqual:@"Device Control and Data Access"] ||
-        ![permissionName((NSOperatingSystemVersion){27, 3, 0}) isEqual:@"System & App Protection Override"]) abort();
-    if (!panel.visible || ![counter.stringValue isEqual:@"1:00"] || seconds_left()) abort();
-    NSView *view=panel.contentView;
+        ![permissionName((NSOperatingSystemVersion){27, 3, 0}) isEqual:@"System & App Protection Override"]) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
+    if (!chooser.shown || active || seconds_left() || choices.segmentCount!=3) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
+    [self capture:chooser.contentViewController.view name:@"chooser"];
+    [self clicked:nil];
+    if (chooser.shown || active) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
+    for (NSInteger i=0;i<3;i++) {
+        [self clicked:nil];
+        choices.selectedSegment=i;
+        [startButton performClick:nil];
+        NSString *expected=[NSString stringWithFormat:@"%ld:00",1+2*i];
+        if (chooser.shown || !panel.visible || ![counter.stringValue isEqual:expected] || seconds_left()) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
+        [self capture:panel.contentView name:@"preview"];
+        [self finish:nil];
+        if (panel.visible || active || timer) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
+    }
+    [NSApp terminate:nil];
+}
+- (void)capture:(NSView *)view name:(NSString *)name {
     NSBitmapImageRep *bitmap=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
-    NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    if (![png writeToFile:@"target/preview.png" atomically:YES]) abort();
-    [self clicked:nil];
-    if (panel.visible || active || timer) abort();
-    [NSApp terminate:nil];
+    NSBitmapImageRep *composite=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:composite];
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [NSColor.windowBackgroundColor setFill];
+        NSRectFill(view.bounds);
+        [bitmap drawInRect:view.bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:NO hints:nil];
+    }];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData *png=[composite representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (![png writeToFile:[NSString stringWithFormat:@"target/%@.png",name] atomically:YES]) { fprintf(stderr,"Preview check failed at %d\n",__LINE__); exit(1); }
 }
 - (void)applicationWillTerminate:(NSNotification *)note { [self finish:nil]; }
 - (void)finish:(id)sender {
@@ -112,31 +136,65 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
     [timer invalidate];
     timer=nil;
     [panel orderOut:nil];
+    [chooser close];
     item.button.title=@"";
     item.button.image=[NSImage imageWithSystemSymbolName:@"keyboard" accessibilityDescription:@"KeyRinse"];
-    item.button.toolTip=@"KeyRinse • Click to clean • Right-click for options";
+    item.button.toolTip=@"KeyRinse • Choose cleaning time";
 }
-- (void)choose:(NSMenuItem *)sender { duration=(unsigned)sender.tag; }
+- (void)buildChooser {
+    chooser=[NSPopover new];
+    chooser.behavior=NSPopoverBehaviorTransient;
+    chooser.animates=NO;
+    NSViewController *controller=[NSViewController new];
+    NSView *view=[[NSView alloc] initWithFrame:NSMakeRect(0,0,302,242)];
+    controller.view=view;
+    chooser.contentViewController=controller;
+    NSImageView *logo=[NSImageView imageViewWithImage:NSApp.applicationIconImage];
+    logo.imageScaling=NSImageScaleProportionallyUpOrDown;
+    logo.frame=NSMakeRect(14,180,52,52);
+    [view addSubview:logo];
+    NSTextField *name=label(view,@"KeyRinse",207,17);
+    NSTextField *devices=label(view,@"Keyboard, mouse & trackpad",188,12);
+    devices.font=[NSFont systemFontOfSize:12];
+    devices.textColor=NSColor.secondaryLabelColor;
+    for (NSTextField *field in @[name,devices]) {
+        field.alignment=NSTextAlignmentLeft;
+        field.frame=NSMakeRect(73,NSMinY(field.frame),218,NSHeight(field.frame));
+    }
+    choices=[NSSegmentedControl segmentedControlWithLabels:@[@"1 min",@"3 min",@"5 min"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
+    choices.controlSize=NSControlSizeLarge;
+    choices.selectedSegment=0;
+    choices.frame=NSMakeRect(18,131,266,38);
+    [view addSubview:choices];
+    NSTextField *hint=label(view,@"Tap Esc 3 times quickly to unlock",100,12);
+    hint.font=[NSFont systemFontOfSize:12];
+    hint.textColor=NSColor.secondaryLabelColor;
+    startButton=[NSButton buttonWithTitle:@"Start cleaning" target:self action:@selector(begin:)];
+    startButton.bezelStyle=NSBezelStyleRounded;
+    startButton.controlSize=NSControlSizeLarge;
+    startButton.bezelColor=NSColor.systemTealColor;
+    startButton.frame=NSMakeRect(17,46,268,45);
+    [view addSubview:startButton];
+    NSButton *quit=[NSButton buttonWithTitle:@"Quit KeyRinse" target:NSApp action:@selector(terminate:)];
+    quit.bordered=NO;
+    quit.font=[NSFont systemFontOfSize:12];
+    quit.contentTintColor=NSColor.secondaryLabelColor;
+    quit.frame=NSMakeRect(91,10,120,26);
+    [view addSubview:quit];
+}
 - (void)clicked:(id)sender {
-    if (active) { [self finish:nil]; return; }
-    NSEvent *event=NSApp.currentEvent;
-    if (event.type!=NSEventTypeRightMouseUp && !(event.modifierFlags & NSEventModifierFlagControl)) {
-        [self start]; return;
-    }
-    NSMenu *options=[NSMenu new];
-    [options addItemWithTitle:@"KeyRinse  •  Cleaning time" action:nil keyEquivalent:@""];
-    for (NSNumber *value in @[@30,@60,@120]) {
-        NSMenuItem *entry=[options addItemWithTitle:[value.stringValue stringByAppendingString:@" seconds"]
-            action:@selector(choose:) keyEquivalent:@""];
-        entry.tag=value.integerValue;
-        entry.target=self;
-        entry.state=entry.tag==duration?NSControlStateValueOn:NSControlStateValueOff;
-    }
-    [options addItem:NSMenuItem.separatorItem];
-    [options addItemWithTitle:@"Quit KeyRinse" action:@selector(terminate:) keyEquivalent:@"q"];
-    item.menu=options;
-    [item.button performClick:nil];
-    item.menu=nil;
+    if (active) return;
+    if (!chooser) [self buildChooser];
+    if (chooser.shown) { [chooser close]; return; }
+    [NSApp activateIgnoringOtherApps:YES];
+    [chooser showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
+}
+- (void)begin:(id)sender {
+    if (active || !chooser.shown || choices.selectedSegment<0) return;
+    duration=(unsigned)(60+120*choices.selectedSegment);
+    [chooser close];
+    [self start];
 }
 - (void)buildPanel {
     panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,310,246)
@@ -155,16 +213,11 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
     [view addSubview:dial];
     counter=label(dial,@"",30,23);
     counter.font=[NSFont monospacedDigitSystemFontOfSize:23 weight:NSFontWeightMedium];
-    label(view,_preview?@"Preview • Keys active":@"Cleaning mode",103,20);
-    NSTextField *hint=label(view,@"Press Esc 3 times quickly to stop",79,13);
-    hint.textColor=NSColor.secondaryLabelColor;
+    label(view,_preview?@"Preview • Inputs active":@"Cleaning mode",103,20);
+    NSTextField *hint=label(view,@"Keyboard, mouse & trackpad",78,13);
+    hint.textColor=NSColor.labelColor;
     hint.font=[NSFont systemFontOfSize:13];
-    NSButton *done=[NSButton buttonWithTitle:@"Done cleaning" target:self action:@selector(finish:)];
-    done.bezelStyle=NSBezelStyleRounded;
-    done.controlSize=NSControlSizeLarge;
-    done.bezelColor=NSColor.systemTealColor;
-    done.frame=NSMakeRect(39,18,232,43);
-    [view addSubview:done];
+    label(view,@"Tap Esc 3 times quickly to unlock",29,14);
 }
 - (void)start {
     if (!panel) [self buildPanel];
@@ -173,19 +226,19 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
     int result=_preview?0:begin_cleaning(duration);
     if (result) {
         NSAlert *alert=[NSAlert new];
-        alert.messageText=@"Keyboard is still active";
+        alert.messageText=@"Inputs are still active";
         NSString *permission=permissionName(NSProcessInfo.processInfo.operatingSystemVersion);
         switch(result) {
             case -2:
                 alert.informativeText=[NSString stringWithFormat:
-                    @"To block keys while cleaning, KeyRinse needs permission under Privacy & Security → %@. "
+                    @"To block keyboard and mouse input, KeyRinse needs permission under Privacy & Security → %@. "
                      "This grants broad control of your Mac. KeyRinse never saves keystrokes. "
                      "After enabling it, click the keyboard again.", permission];
                 break;
             case -3: alert.informativeText=@"Secure Input is active. Leave the password field or secure app and try again."; break;
-            case -4: alert.informativeText=@"Release all keys, then click again."; break;
+            case -4: alert.informativeText=@"Release all keys and mouse buttons, then try again."; break;
             default: alert.informativeText=[NSString stringWithFormat:
-                @"macOS couldn’t start the keyboard filter. Check Privacy & Security → %@ and reopen KeyRinse.", permission];
+                @"macOS couldn’t start the input filter. Check Privacy & Security → %@ and reopen KeyRinse.", permission];
         }
         if (result==-2) [alert addButtonWithTitle:@"Request Access…"];
         [alert addButtonWithTitle:@"Cancel"];
@@ -199,8 +252,8 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
     }
     counter.stringValue=@"";
     active=YES;
-    item.button.image=[NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:@"Stop cleaning"];
-    item.button.toolTip=@"Click to stop cleaning";
+    item.button.image=[NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:@"Cleaning mode"];
+    item.button.toolTip=@"Tap Esc 3 times quickly to unlock";
     [self tick:nil];
     if (!active) return;
     [panel orderFrontRegardless];
