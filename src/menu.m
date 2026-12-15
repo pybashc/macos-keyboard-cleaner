@@ -42,6 +42,12 @@ static NSTextField *label(NSView *view, NSString *text, CGFloat y, CGFloat size)
     return field;
 }
 
+static NSString *permissionName(NSOperatingSystemVersion os) {
+    if (os.majorVersion < 27) return @"Accessibility";
+    if (os.majorVersion == 27 && os.minorVersion < 3) return @"Device Control and Data Access";
+    return @"System & App Protection Override";
+}
+
 @interface Menu : NSObject <NSApplicationDelegate>
 @property BOOL preview;
 @end
@@ -86,6 +92,9 @@ static NSTextField *label(NSView *view, NSString *text, CGFloat y, CGFloat size)
     }
 }
 - (void)smokeTest {
+    if (![permissionName((NSOperatingSystemVersion){26, 0, 0}) isEqual:@"Accessibility"] ||
+        ![permissionName((NSOperatingSystemVersion){27, 2, 1}) isEqual:@"Device Control and Data Access"] ||
+        ![permissionName((NSOperatingSystemVersion){27, 3, 0}) isEqual:@"System & App Protection Override"]) abort();
     if (!panel.visible || ![counter.stringValue isEqual:@"1:00"] || seconds_left()) abort();
     NSView *view=panel.contentView;
     NSBitmapImageRep *bitmap=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
@@ -165,17 +174,26 @@ static NSTextField *label(NSView *view, NSString *text, CGFloat y, CGFloat size)
     if (result) {
         NSAlert *alert=[NSAlert new];
         alert.messageText=@"Keyboard is still active";
+        NSString *permission=permissionName(NSProcessInfo.processInfo.operatingSystemVersion);
         switch(result) {
-            case -2: alert.informativeText=@"KeyRinse needs Accessibility to block keystrokes during cleaning. Enable it under Privacy & Security → Accessibility, then click the keyboard again. No keystrokes are saved."; break;
+            case -2:
+                alert.informativeText=[NSString stringWithFormat:
+                    @"To block keys while cleaning, KeyRinse needs permission under Privacy & Security → %@. "
+                     "This grants broad control of your Mac. KeyRinse never saves keystrokes. "
+                     "After enabling it, click the keyboard again.", permission];
+                break;
             case -3: alert.informativeText=@"Secure Input is active. Leave the password field or secure app and try again."; break;
             case -4: alert.informativeText=@"Release all keys, then click again."; break;
-            default: alert.informativeText=@"macOS couldn’t start the keyboard filter. Check Accessibility permissions and reopen KeyRinse.";
+            default: alert.informativeText=[NSString stringWithFormat:
+                @"macOS couldn’t start the keyboard filter. Check Privacy & Security → %@ and reopen KeyRinse.", permission];
         }
-        if (result==-2) [alert addButtonWithTitle:@"Open Settings"];
+        if (result==-2) [alert addButtonWithTitle:@"Request Access…"];
         [alert addButtonWithTitle:@"Cancel"];
         [NSApp activateIgnoringOtherApps:YES];
         if ([alert runModal]==NSAlertFirstButtonReturn && result==-2) {
-            [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+            // Register a user-initiated request so macOS can list this app by name.
+            NSDictionary *options=@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+            AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
         }
         return;
     }
