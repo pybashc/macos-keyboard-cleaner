@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(awk -F'"' '/^version =/{print $2;exit}' Cargo.toml)
 app="dist/KeyRinse.app"
+scripts/sparkle.sh
 mkdir -p dist
 stage=$(mktemp -d dist/stage.XXXXXX)
 bundle="$stage/KeyRinse.app"
@@ -43,13 +44,23 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>SUFeedURL</key><string>https://github.com/pybashc/macos-keyboard-cleaner/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>$(cat scripts/update-public-key.txt)</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAllowsAutomaticUpdates</key><true/>
+<key>SUAutomaticallyUpdate</key><false/>
+<key>SUEnableSystemProfiling</key><false/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+scripts/updater.sh "$bundle" "$version"
 plutil -lint "$bundle/Contents/Info.plist"
 codesign --force --options runtime --sign - "$bundle"
-codesign --verify --strict --verbose "$bundle"
+codesign --verify --deep --strict --verbose "$bundle"
 if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$bundle" "$app"
 zip="KeyRinse-$version-$flavor.zip"
