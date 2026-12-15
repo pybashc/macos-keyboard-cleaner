@@ -1,0 +1,33 @@
+name: Permission continuity fixtures
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/build-probes.sh
+      - name: Sign both standalone test versions
+        env:
+          KEYRINSE_SIGNING_P12: ${{ secrets.KEYRINSE_SIGNING_P12 }}
+        run: scripts/sign-ci.sh target/probes/{1,2}/*.app
+      - name: Check identity and package the fixtures
+        run: |
+          for n in 1 2; do
+            app="target/probes/$n/KeyRinse Permission Test.app"
+            codesign -d -r- "$app" 2>&1 | grep '^designated' > "$n.dr"
+            codesign -dv "$app" 2>&1 | grep '^CDHash=' > "$n.hash"
+            ditto -c -k --keepParent --norsrc "$app" "probe-$n.zip"
+          done
+          cmp 1.dr 2.dr
+          ! cmp -s 1.hash 2.hash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: permission-test
+          path: probe-*.zip
+          retention-days: 1
