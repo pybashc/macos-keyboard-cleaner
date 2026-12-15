@@ -13,7 +13,10 @@ if [[ ${1:-} == --universal ]]; then
         cargo build --locked --release --target "$arch-apple-darwin"
     done
     lipo -create target/{aarch64,x86_64}-apple-darwin/release/keyrinse -output "$binary"
-    lipo "$binary" -verify_arch arm64 x86_64
+    # Some lipo versions interpret a second architecture as another input.
+    for arch in arm64 x86_64; do
+        lipo "$binary" -verify_arch "$arch"
+    done
     flavor=universal
 else
     cargo build --locked --release
