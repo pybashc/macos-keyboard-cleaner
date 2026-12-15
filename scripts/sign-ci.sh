@@ -20,6 +20,7 @@ unset payload
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$chain"
 security unlock-keychain -p "$password" "$chain"
+security list-keychains -d user -s "$chain"
 # macOS Security.framework can reject a PKCS#12 with an empty password.
 # Rewrap in the runner's random password with the same certificate and key.
 crypto="$(brew --prefix openssl@3)/bin/openssl"
@@ -37,12 +38,14 @@ openssl x509 -in "$work/cert.pem" -outform der -out "$work/cert.der"
 echo "$(cat scripts/release-certificate.sha256)  $work/cert.der" | shasum -a 256 -c -
 # Select a pinned identity directly. No trust-store changes are needed.
 identity=$(shasum -a 1 "$work/cert.der" | awk '{print $1}')
+security find-identity -p codesigning "$chain"
+echo "Signing with pinned certificate $identity"
 sign_bundle() {
     local app=$1 id=$2
     shift 2
     [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$id" ]]
     local requirement="identifier \"$id\" and certificate leaf = H\"$identity\""
-    codesign --force --options runtime --timestamp=none --keychain "$chain" --sign "$identity" \
+    codesign --force --options runtime --timestamp=none --sign "$identity" \
         -r="designated => $requirement" "$@" "$app"
     codesign --verify --all-architectures --strict --deep -R="$requirement" "$app"
     codesign -d -r- "$app"
