@@ -25,8 +25,8 @@ A tiny macOS menu bar app for wiping down your keyboard, mouse and trackpad. Cli
 
 ## Getting started
 
-1. Download the universal ZIP and its matching SHA-256 file. In the download folder, run `shasum -a 256 -c KeyRinse-0.3.0-universal.zip.sha256` (adjust the version if needed). This checks file integrity. It cannot verify the publisher.
-2. Unzip and move KeyRinse.app to a stable location such as Applications. No installer or privileged helper is needed. Builds use an ad-hoc signature without Apple notarization. Gatekeeper may block launch. Review [Apple’s guidance](https://support.apple.com/en-us/102445) or build locally from reviewed source.
+1. Download the universal ZIP and its matching SHA-256 file. In the download folder, run `shasum -a 256 -c KeyRinse-0.3.1-universal.zip.sha256` (adjust the version if needed). This checks file integrity. It cannot verify the publisher.
+2. Unzip and move KeyRinse.app to a stable location such as Applications. No installer or privileged helper is needed. Starting with v0.3.1, release builds use a persistent self-signed certificate without Apple notarization. Gatekeeper may block launch. Review [Apple’s guidance](https://support.apple.com/en-us/102445) or build locally from reviewed source.
 3. Open KeyRinse and click its keyboard icon. Pick a duration and click **Start cleaning**. Choose **Request Access** only if you trust KeyRinse. In **System Settings → Privacy & Security**, find the permission below. Select KeyRinse in the request list or add the app with **+** where available. Reopen if requested, then click again. An update or move may require reauthorization.
 4. Start with a blank TextEdit document. Confirm the countdown appears and typing and clicking have no effect before wiping. Stop when the countdown disappears, even if you expected more time.
 
@@ -49,15 +49,15 @@ A tiny macOS menu bar app for wiping down your keyboard, mouse and trackpad. Cli
 
 Open the keyboard menu and click the **gear**. Choose **Check for updates** for a one-time check or turn on **Automatic updates**. The switch is off by default. When enabled, KeyRinse checks GitHub about once a day while running and idle. [Sparkle](https://sparkle-project.org/) verifies the signed feed and ZIP, then stages eligible updates for installation when you quit. Cleaning and update checks cannot run together.
 
-**Coming from v0.2.0 or earlier?** Install v0.3.0 or later manually once. Updates can require you to approve input access again because the app is ad-hoc signed. Sparkle verifies the update but cannot carry forward a macOS permission.
+**Coming from v0.2.0 or earlier?** Install v0.3.0 or later manually once. Moving from an ad-hoc build to the self-signed version changes the signing identity. You may need to approve input access again. Sparkle verifies the update but cannot carry forward a macOS permission.
 
 ## If KeyRinse keeps asking after an update
 
-An enabled switch can still belong to an earlier build. macOS identifies [ad-hoc signed builds by their code](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). Replacing the app can invalidate the old approval even at the same path.
+In a [macOS 27.2.1 test](docs/permission-continuity.md), approval survived an update between two builds signed with the same release certificate. Other versions of macOS may behave differently. An enabled switch can belong to an earlier build. macOS checks [the app’s code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) when evaluating the permission. A self-signed certificate is not an Apple Developer ID. Do not install or trust a root certificate to use this app.
 
-1. Quit KeyRinse. In **Privacy & Security**, open the permission listed above. Remove the old KeyRinse entry with **−** if available.
-2. If the stale entry remains, reset only this app’s approval in Terminal with `tccutil reset Accessibility com.github.pybashc.KeyRinse`. This removes the old decision without granting access.
-3. Open the installed copy, choose **Start cleaning → Request Access** and approve that copy. Reopen if prompted. Test with **1 min** and tap Esc three times quickly to unlock.
+1. Choose **Start cleaning**. If KeyRinse is already listed as enabled but access fails, click **Reset & Request Again**. This clears only KeyRinse’s Accessibility decision and requests a fresh one.
+2. Approve KeyRinse in System Settings. The app cannot do this on your behalf. Reopen it if macOS asks. Test with **1 min** and tap Esc three times quickly to unlock.
+3. If the reset fails, quit KeyRinse and remove its old entry with **−** under the permission listed above. Reopen the installed copy and choose **Request Access**.
 
 ## What can still happen
 
@@ -87,4 +87,4 @@ The smoke test exercises all three durations and the Updates view without blocki
 
 Before relying on a build, manually check permission denial, normal typing after expiry, each early exit, sleep/wake, Secure Input, external keyboards and force quit in a disposable session. Automated tests pass unposted Quartz events through the filter and check both a stalled countdown and normal shutdown in child processes without taking over the keyboard.
 
-Push a tag matching the Cargo version (for example `v0.3.0`) to publish. GitHub Actions tests and builds on macOS, checks both architectures and verifies the extracted signature. Only the separate release job gets write access. It publishes the archive, checksum and signed appcast. Forks must use their own feed URL, Ed25519 key pair and `SPARKLE_PRIVATE_KEY` Actions secret. See [AGENTS.md](AGENTS.md) and [SECURITY.md](SECURITY.md).
+Push a tag matching the Cargo version (for example `v0.3.1`) to publish. GitHub Actions tests and builds on macOS, checks both architectures and verifies the extracted signature. Only the separate release job gets write access. It publishes the archive, checksum and signed appcast. Forks must configure their own feed URL, update key, release certificate and repository guard in the signing script. See [AGENTS.md](AGENTS.md) and [SECURITY.md](SECURITY.md).

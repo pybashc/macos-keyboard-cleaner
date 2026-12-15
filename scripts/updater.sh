@@ -22,6 +22,6 @@ cat > "$helper/Contents/Info.plist" <<PLIST
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# The ad-hoc helper has no Apple team ID matching Sparkle. This entitlement
+# The helper has no Apple team ID matching Sparkle. This entitlement
 # must never be applied to the trusted input process.
 codesign --force --options runtime --sign - --entitlements scripts/updater.entitlements "$helper"

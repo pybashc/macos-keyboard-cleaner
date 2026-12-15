@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import "permission.h"
 #import <Carbon/Carbon.h>
 #import <mach/mach_time.h>
 
@@ -397,21 +398,24 @@ static NSString *permissionName(NSOperatingSystemVersion os) {
             case -2:
                 alert.informativeText=[NSString stringWithFormat:
                     @"To block keyboard and mouse input, KeyRinse needs permission under Privacy & Security → %@. "
-                     "This grants broad control of your Mac. KeyRinse never saves keystrokes.\n\nAlready enabled after an update? Remove the old entry with − and add this copy again. "
-                     "Then reopen KeyRinse.", permission];
+                     "Only approve apps you trust.\n\nIf KeyRinse already appears enabled, Reset & Request Again clears "
+                     "only its previous input permission. You’ll need to approve this version in System Settings.", permission];
                 break;
             case -3: alert.informativeText=@"Secure Input is active. Leave the password field or secure app and try again."; break;
             case -4: alert.informativeText=@"Release all keys and mouse buttons, then try again."; break;
             default: alert.informativeText=[NSString stringWithFormat:
                 @"macOS couldn’t start the input filter. Check Privacy & Security → %@ and reopen KeyRinse.", permission];
         }
-        if (result==-2) [alert addButtonWithTitle:@"Request Access…"];
-        [alert addButtonWithTitle:@"Cancel"];
+        if (result==-2) {
+            [alert addButtonWithTitle:@"Request Access…"];
+            [alert addButtonWithTitle:@"Reset & Request Again…"];
+        }
+        [alert addButtonWithTitle:@"Cancel"].keyEquivalent=@"\033";
         [NSApp activateIgnoringOtherApps:YES];
-        if ([alert runModal]==NSAlertFirstButtonReturn && result==-2) {
-            // Register a user-initiated request so macOS can list this app by name.
-            NSDictionary *options=@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
-            AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+        NSModalResponse response=[alert runModal];
+        if (result==-2 && !_preview && !active && !updateTask) {
+            if (response==NSAlertFirstButtonReturn) requestInputAccess();
+            if (response==NSAlertSecondButtonReturn) recoverInputAccess();
         }
         return;
     }

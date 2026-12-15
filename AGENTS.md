@@ -35,3 +35,7 @@ For UI changes, run `scripts/screenshots.sh` after packaging. Inspect both appea
 - Use `scripts/package.sh --universal` with `aarch64-apple-darwin` and `x86_64-apple-darwin`. Keep Sparkle's version and SHA-256 in sync between `scripts/sparkle.sh` and the isolated signing job.
 - Never print, commit or put private keys in arguments. Keep the update key in Keychain and the GitHub Actions secret. Only the public key belongs in `scripts/update-public-key.txt`.
 - A tag matching `v<version>` triggers publication. Verify the release ZIP, checksum, architecture slices, nested signatures and signed appcast. Keep Apple code signing, Sparkle update signing and Git commit signing distinct in documentation.
+
+## Permission continuity
+
+Use the [isolated test procedure](docs/permission-continuity.md) to test code identity changes. Never use the production bundle ID for a test reset. The release certificate and Sparkle update key are independent. Keep `KEYRINSE_SIGNING_P12` scoped to the signing step and the public SHA-256 pin in `scripts/release-certificate.sha256`. Do not change the certificate between versions or silently fall back to ad-hoc signing in the publication job. Local builds and CI build artifacts remain ad-hoc signed.
